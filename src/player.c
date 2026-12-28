@@ -201,6 +201,10 @@ static volatile bool switch_off; /* F9, until the box is off */
 static volatile bool rc_pause, rc_continue, rc_stop, rc_play;
 static uint8_t rc_uid[8];
 static volatile bool paused, preparing, remote_playing;
+/* Command 71 took the box over from the figure standing on it: until it is
+ * placed again the figure counts as removed, and taking it off changes
+ * nothing. */
+static bool figure_done;
 static volatile uint32_t pub_chapter;
 static bool stopped_all;
 
@@ -247,6 +251,30 @@ static void figure_take(void)
     {
         figure_changed = true;
     }
+}
+
+/* The figure on the box is to be acted on (again). */
+static bool figure_waits(void)
+{
+    return figure_present && !(remote_playing && figure_done);
+}
+
+/* The figure that command 71 took over from was taken off. */
+static bool done_figure_removed(void)
+{
+    if (!remote_playing || !figure_done || !figure_changed)
+    {
+        return false;
+    }
+    figure_done = false;
+    if (figure_present)
+    {
+        figure_removed = false; /* placed again, or another one: it takes over */
+        return false;
+    }
+    figure_changed = figure_removed = false;
+    debug_printf("pl: figure of before removed\n");
+    return true;
 }
 
 static void prompt_push(unsigned nn, bool wait)
@@ -368,6 +396,7 @@ static volatile bool want_card, reading, writing;
 static uint32_t size;       /* Z */
 static uint32_t read_pos;   /* R: offset after the last block read */
 static uint32_t jump_start; /* J: jump start offset, 0 when none */
+static uint32_t play_from;  /* where the playback began or last jumped to */
 static uint64_t end_pos;    /* end of the language chapter, else Z */
 static uint32_t started_ms, last_jump_ms;
 static uint8_t uid_playing[8];
@@ -860,7 +889,7 @@ static bool jump_to(uint32_t offset, const char *what)
     }
     debug_verbose("pl: jump %lu -> %lu\n", (unsigned long)read_pos, (unsigned long)offset);
     debug_verbose("pl: (%s)\n", what);
-    read_pos = offset;
+    read_pos = play_from = offset;
     jump_start = 0; /* J is used only once */
     return true;
 }
@@ -1115,6 +1144,10 @@ static void figure_while_playing(void)
         figure_removed = false; /* the state at the end of the hold counts */
         return;
     }
+    if (done_figure_removed())
+    {
+        return;
+    }
     figure_changed = false;
     if (figure_removed || !figure_present)
     {
@@ -1238,7 +1271,7 @@ static void poll_once(void)
         if (!prompt_mode)
         {
             log_event(EVT_PLAYBACK_STOPPED, NULL);
-            figure_changed = figure_present;
+            figure_changed = figure_waits();
         }
     }
     if ((rc_stop || switch_off) && !stop_request && !prompt_mode)
@@ -1273,7 +1306,7 @@ static void poll_once(void)
         /* the content stops as on removal; the figure is
          * taken as newly placed after the prompt. */
         STOP("prompt");
-        prompt_cut = true;
+        prompt_cut = !remote_playing || figure_waits();
         ledui_request(LED_READY_IDLE);
     }
     sync_request_busy();
@@ -1619,6 +1652,19 @@ static void invalid_block(uint32_t x)
     sd_set_outdated(path, true);
 }
 
+/* The block a figure placed again goes on from. The reading is ahead of
+ * the ear by up to a block (0.3 to 0.4 s) and the output buffers (0.1 s):
+ * a few blocks back, so that about a second is heard twice rather than
+ * missed. Not before the last jump, so that a chapter just begun does not
+ * go on in the one before, and removals in a row do not wind back. */
+#define RESUME_BACK 3u
+static uint32_t resume_position(void)
+{
+    uint32_t b = read_pos / TAF_BLOCK, from = play_from / TAF_BLOCK;
+    b = b > from + RESUME_BACK ? b - RESUME_BACK : from;
+    return b < 2 ? 2 : b;
+}
+
 static bool content_read, content_ended;
 
 static void play_content(void)
@@ -1630,7 +1676,7 @@ static void play_content(void)
     stop_request = false;
     stop_why = "?";
     out = NULL;
-    read_pos = TAF_BLOCK;
+    read_pos = play_from = TAF_BLOCK;
     ahead_len = 0;
     ahead_on = !ram_playing;
     started_ms = last_jump_ms = tick_ms();
@@ -1720,7 +1766,7 @@ static void play_content(void)
             resume.valid = true;
             resume.tag_only = false;
             memcpy(resume.uid, uid_playing, 8);
-            resume.block = read_pos / TAF_BLOCK;
+            resume.block = resume_position();
         }
         st.ending = false;
         unsigned pos = 0;
@@ -1930,7 +1976,8 @@ static bool profile_on(ext_key_t k)
 /* Start position and shuffle order of a complete file; returns J. */
 static uint32_t ext_start(const uint8_t uid[8], bool ref)
 {
-    x_global = profile_on(EXT_GLOBAL_RESUME);
+    /* the value for all figures leaves out what is loaded anew each time */
+    x_global = xp_global_resume() && (hdr.audio_id != 1 || profile_on(EXT_GLOBAL_RESUME));
     ref = ref && !gres_taken;
     uint32_t j = ref ? resume.block * TAF_BLOCK : 0;
     x_resume = profile_on(EXT_RESUME) || x_global;
@@ -2141,7 +2188,7 @@ static bool prep_poll(bool *removed)
     {
         stop_all_req = false;
         stopped_all = *removed = true;
-        figure_changed = figure_present; /* handled again after setup mode */
+        figure_changed = figure_waits(); /* handled again after setup mode */
         return true;
     }
     if (rc_stop)
@@ -2152,7 +2199,7 @@ static bool prep_poll(bool *removed)
         log_event(EVT_PLAYBACK_STOPPED, NULL);
         return true;
     }
-    if (figure_changed && !figures_held())
+    if (figure_changed && !figures_held() && !done_figure_removed())
     {
         /* held back during an online round */
         figure_changed = false;
@@ -2236,7 +2283,7 @@ static bool connection_wait(bool *removed)
 static bool position_wait(const uint8_t uid[8])
 {
     gres_taken = false;
-    if (!profile_on(EXT_GLOBAL_RESUME))
+    if (!xp_global_resume())
     {
         return true;
     }
@@ -2292,7 +2339,7 @@ static bool position_wait(const uint8_t uid[8])
 static uint32_t position_need(const uint8_t uid[8])
 {
     ext_state_t r;
-    if (profile_on(EXT_GLOBAL_RESUME) && ext_state_get(uid, &r) && r.position && r.position < 0x7FFFF)
+    if (xp_global_resume() && ext_state_get(uid, &r) && r.position && r.position < 0x7FFFF)
     {
         return (r.position + 1) * TAF_BLOCK > 65536 ? (r.position + 1) * TAF_BLOCK : 65536;
     }
@@ -2570,7 +2617,7 @@ static void sync_result(int error, bool user)
 
 /* Command 71: the content of a UID as for a placed figure with
  * 32 zero data bytes, with its profile, until it ends, a stop or a
- * placement. */
+ * placement. A figure that stands on the box already stays silent. */
 static void remote_play(void)
 {
     static const uint8_t zero[32];
@@ -2581,6 +2628,8 @@ static void remote_play(void)
     debug_verbose("pl: remote play\n");
     ledui_request(LED_ACTIVITY);
     log_event(EVT_PLAYBACK_STARTING, u);
+    figure_changed = figure_removed = false; /* a removal while idle */
+    figure_done = figure_present;
     if (!xp_place(u))
     {
         remote_playing = preparing = true;
@@ -2673,7 +2722,7 @@ int player_remote_volume(unsigned step)
 int player_remote_play(const uint8_t uid[8])
 {
     CRITICAL_ENTER();
-    bool ok = !fig_in.present && !busy && !rc_play;
+    bool ok = !xp_event_stands() && !busy && !rc_play;
     if (ok)
     {
         memcpy(rc_uid, uid, 8);
@@ -2796,7 +2845,8 @@ static void task(void *arg)
         {
             rc_play = false;
             figure_take();
-            if (!figure_present && !prompt_pending() && !figures_held() && !startup_hold)
+            /* a figure just placed goes first */
+            if (!(figure_present && figure_changed) && !xp_event_stands() && !prompt_pending() && !figures_held() && !startup_hold)
             {
                 remote_play();
             }
