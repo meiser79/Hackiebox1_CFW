@@ -196,6 +196,48 @@ fig other "0S,0K,2500s,3500r,5000P,7000i" "2D4"
 fig stop "0S,0P,2500s,3500r,5000s,5500i,6000R,6500i" "1D4 000"
 fig prompt "0S,0P,2500s,3500r,5000X,9000i" "1D4"
 fig busy "0S,0P,2000r,3000i" "2D4"
+echo "== low battery during a remote play: a tone, the prompt waits for the end of the music; the empty battery does not wait"
+low() { # name, script, the tones, prompts and states expected
+    IDLETIME=1 pt $X "$2" > $B/low.$1.log
+    got=$(sed -n '/^--- low battery/,$p' $B/low.$1.log | awk '/^--- status/ {printf "%s%s ", $4, substr($6, 1, 2)} /CHIME 0$/ {printf "tone "} /pl: (sound )?prompt [0-9]/ {sub(/.*prompt /, ""); printf "p%d%s ", $1, /dropped/ ? "-" : ""} /^--- remote (stop|play)/ {printf "%s%s ", $3, $5}')
+    echo "$1: $got"
+    [ "$got" = "$3 " ] || { echo "FAIL: $1, expected $3"; touch $B/player.failed; }
+}
+xcard
+low held "0S,0r,2000l,4000i,6000i,8000s,12000i,40000i" "tone 2C1 2C1 stop0 000 p3 000"
+low next-track "0S,0r,2000l,3000s,5000r,7000i,20000i,50000i" "tone stop0 play0 2C1 000 p3 000"
+low empty "0S,0r,2000l,4000C,9000i" "tone p3 p9 000"
+low charged "0S,0r,2000l,3000g,4000s,30000i" "tone stop0 p3- 000"
+low figure "0S,0P,2000l,9000i" "p3 2D4"
+low figure-placed "0S,0r,2000l,4000P,9000i" "tone p3 2D4"
+echo "== low battery during a RAM stream of a remote play: a break for the prompt, then the stream goes on where it was"
+ONE=$B/onechapter.taf; python3 $T/player/onechapter.py "$TAF" $ONE
+brk() { # name, script, the prompts, states and ends expected
+    rm -rf $D && mkdir -p $D/CONTENT/00000000 && cp $ONE $D/CONTENT/00000000/00000003 && cp $ONE $D/CONTENT/00000000/00000009
+    IDLETIME=1 DLRATE=2000 CLOUD=ram:${4:-$ONE} pt $D "$2" $B/brk.$1.pcm > $B/brk.$1.log
+    got=$(sed -n '/^--- low battery/,$p' $B/brk.$1.log | awk '/^--- status/ {printf "%s%s ", $4, substr($6, 1, 2)} /CHIME 0$/ {printf "tone "} /EVENT 1[123]$/ {printf "ev%s ", $NF} /pl: sound prompt [0-9]/ {printf "p%d ", $NF} /pl: [a-z-]+ at [0-9]/ {sub(/.*pl: /, ""); printf "%s ", $1} /^--- remote (stop|play|pause|continue)/ {printf "%s%s ", $3, $5}')
+    echo "$1: $got"
+    [ "$got" = "$3 " ] || { echo "FAIL: $1, expected $3"; touch $B/player.failed; }
+}
+IDLETIME=1 DLRATE=2000 CLOUD=ram:$ONE $B/player_test $B/bcard0 "0S,0r,100000i" $B/brk.ref.pcm > /dev/null
+brk goes-on "0S,0r,2000l,4000i,20000i,100000i" "break p3 2C1 end 2C1 end 000"
+python3 - $B/brk.ref.pcm $B/brk.goes-on.pcm << 'PY' || { echo "FAIL: the sound around the break"; touch $B/player.failed; }
+import array, sys
+ref, got = (array.array("h", open(f, "rb").read()) for f in sys.argv[1:])
+assert len(got) == 2 * len(ref), "the prompt and all of the content"
+cut = next(i for i in range(len(ref)) if got[i] != ref[i])
+cut -= cut % 640  # whole packets of 20 ms, stereo at 16 kHz
+start = min(range(max(cut - 6400, 0), cut + 641, 640), key=lambda c: sum(abs(got[c + i] - ref[i]) for i in range(0, 64000, 7)))
+rest = got[start + len(ref):]
+assert len(rest) == len(ref) - start
+off = max(abs(a - b) for a, b in zip(rest[32000:], ref[start + 32000:]))
+print("break after %d ms, the rest differs by %d at most after 1 s" % (start / 32, off))
+assert 1900 <= start / 32 <= 2700 and off < 200
+PY
+brk stop "0S,0r,2000l,4000s,20000i" "break p3 stop0 end ev13 remote 000"
+brk figure "0S,0r,2000l,4000P,20000i" "break p3 end ev13 placed ev11 ev12 2D4 end"
+brk empty "0S,0r,2000l,4000C,40000i" "break p3 end prompt p9 end 000"
+brk several-chapters "0S,0r,2000l,4000i,60000i" "tone 2C1 end p3 end 000" $TAF
 rm -rf $B/ccard && mkdir -p $B/ccard/CONTENT/D4C3B2A1 && cp "$TAF" $B/ccard/CONTENT/D4C3B2A1/500304E0
 gcc $SAN $DEF -I$T/cloud/inc -Itests/host/inc -Isrc -Isrc/cc3200 -o $B/cloud_test $T/cloud/harness.c src/cc3200/flashfs.c src/sdfiles.c src/taf.c src/clock.c
 echo "== cloud"
