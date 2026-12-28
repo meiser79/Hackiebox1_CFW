@@ -469,7 +469,8 @@ have yet is downloaded first.
 
 It is switched on per tonie ([chapter 7](#7-tonie-settings)), or with
 **Global resume for all tonies** in the settings for every tonie without own
-settings (live content and streams left out). The tonie's edit dialog shows
+settings (live content and streams left out), also for new ones from the
+first time they are placed. The tonie's edit dialog shows
 where it was heard last and on which box it plays now. It also names boxes
 whose firmware cannot do global resume yet.
 
@@ -542,8 +543,11 @@ The slider icon on the card of a connected box opens the remote control:
 - **Volume** slider.
 - **Play content:** choose a tonie and play its content without the figure on
   the box, or **From the library**: any TAF or playlist of the library.
-  Both need the box to be ready and without a figure on it. A content played
-  this way is marked *played remotely*.
+  Both need the box to be ready, and this page also asks to take a figure off
+  first. A content played this way is marked *played remotely*. Music
+  Assistant can start music while a figure stands on the box: the figure then
+  stays silent, taking it off does not stop the music, and placing it again
+  plays the figure. An event tag has to come off first.
 
 ![Playing from the library](img/en/remotelib.png)
 

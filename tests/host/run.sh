@@ -99,6 +99,7 @@ echo "== EXT F14 global tag: idle power-off 1440 min on the station, then back t
 xcard; python3 $T/player/tbs.py $X global idlebat=30
 python3 $T/player/tbs.py $X event $E 18:0:1440 17:0:0
 pt $X "0S,0Q,1000R" | grep "written\|feedback"; python3 $T/player/tbs.py $X show global
+IDLETIME=1 pt $X "0S,0Q,0r,1000R,0r" | grep "^--- remote" | tr '\n' ' ' | grep "> 1 .*> 0" || { echo "FAIL: a remote play and an event tag"; touch $B/player.failed; }
 echo "== EXT F15 global tag until switch-off: slap and volume lock; a lasting volume unlock ends only its temporary value"
 xcard; python3 $T/player/tbs.py $X event $E 13:1:0 15:1:0 temp=1; python3 $T/player/tbs.py $X event C1C2C3C4500304E0 15:2:0
 pt $X "0S,0Q,0i,1000R,0K,0i,1000R,0i,0O,0i" > $B/f15.log; grep "written\|feedback\|status" $B/f15.log; python3 $T/player/tbs.py $X show global
@@ -149,13 +150,52 @@ grep "function 3226[34]\|position\|stored position" $B/g2.log
 [ "$(grep -o "function 3226[34]" $B/g2.log | tr '\n' ' ')" = "function 32263 function 32264 function 32263 " ] || { echo "FAIL: late report, query, report"; exit 1; }
 grep -q "stored position, block 20" $B/g2.log && python3 $T/player/tbs.py $X showstate | grep -q "flags 0 base 7 listened 3" || { echo "FAIL: server position not taken"; exit 1; }
 IDLETIME=1 pt $X "0S,0h,0P,8000R" > $B/g3.log
-grep -q "pl: position -1 after 30[0-9][0-9] ms" $B/g3.log && grep -q "stored position, block 29" $B/g3.log || { echo "FAIL: no answer: 3 s, local position"; exit 1; }
+grep -q "pl: position -1 after 30[0-9][0-9] ms" $B/g3.log && grep -q "stored position, block 26" $B/g3.log || { echo "FAIL: no answer: 3 s, local position"; exit 1; }
+# the reading was at block 29 at the removal: the figure goes on a little before what was heard last
+grep -q "pl: removed at 118784" $B/g2.log || { echo "FAIL: the removal of the test before is elsewhere"; exit 1; }
 rm -f $X/CONTENT/D4C3B2A1/500304E0; python3 $T/player/tbs.py $X state $F 0x00c0ffee 25 0 0 0 0
 CLOUD=dl:$TAF DLRATE=200 IDLETIME=1 pt $X "0S,0P,90000R" > $B/g4.log
 grep -q "pl: jump 8192 -> 102400" $B/g4.log || { echo "FAIL: not resumed after downloading up to the position"; exit 1; }
+echo "== EXT F16 global resume for all figures: a new figure without a profile asks and goes on during its download; its own value comes first"
+for v in all own; do
+    rm -rf $B/gcard.$v && mkdir -p $B/gcard.$v/CONTENT/D4C3B2A1
+    python3 $T/player/tbs.py $B/gcard.$v global gres=1
+done
+python3 $T/player/tbs.py $B/gcard.own profile $F gres=0
+for v in all own; do
+    CLOUD=dl:$TAF DLRATE=200 GRES_AID=00c0ffee GRES_POS=25 IDLETIME=1 pt $B/gcard.$v "0S,0h,0P,300a,60000R" > $B/g5.$v.log
+done
+grep -q "function 32264" $B/g5.all.log && grep -q "pl: jump 8192 -> 102400" $B/g5.all.log && grep -q "downloading" $B/g5.all.log || { echo "FAIL: a new figure did not go on at the server's position"; exit 1; }
+python3 $T/player/tbs.py $B/gcard.all showstate | grep -q "base 7" || { echo "FAIL: the position of a new figure is not kept for the other boxes"; exit 1; }
+grep -q "function 32264\|pl: jump" $B/g5.own.log && { echo "FAIL: the figure's own value does not come first"; exit 1; }
+echo "== player: a figure removed soon after it went on does not wind back, a chapter begun stays"
+xcard; python3 $T/player/tbs.py $X profile $F resume=1; python3 $T/player/tbs.py $X state $F 0x00c0ffee 20 0 0 0 0
+pt $X "0S,0P,400R" > $B/back1.log
+python3 $T/player/tbs.py $X showstate | tee $B/back1.state
+grep -qE "position 2[0-9]( |$)" $B/back1.state || { echo "FAIL: wound back before the start position"; exit 1; }
+xcard; python3 $T/player/tbs.py $X profile $F resume=1
+pt $X "0S,0P,2000F,2300R" > $B/back2.log
+grep "pl: jump\|pl: removed" $B/back2.log; python3 $T/player/tbs.py $X showstate | tee $B/back2.state
+J=$(grep "pl: jump" $B/back2.log | tail -1 | awk '{print $NF / 4096}')
+awk -v j="$J" '{for (i = 1; i < NF; i++) if ($i == "position" && $(i + 1) + 0 >= j + 0 && j > 5) ok = 1} END {exit !ok}' $B/back2.state || { echo "FAIL: back into the chapter before"; exit 1; }
 echo "== EXT F12 player API: status, pause, chapter in the pause, continue, volume, stop, remote play"
 xcard; python3 $T/player/tbs.py $X profile C1C2C3C4500304E0 spk=10
 IDLETIME=1 pt $X "0S,0P,2000i,3000p,4000i,5000n,7000p,8000c,9000v,10000s,11000i,12000r,13000R,14000r,16000i,18000P,20000i" | grep "status\|remote\|pause\|^--- place\|EVENT 1[13]"
+echo "== EXT F12: remote play while a figure stands on the box: it plays; taking the figure off changes nothing, placed again it takes over"
+xcard
+fig() { # name, script, the states expected one after the other (state and first UID byte)
+    IDLETIME=1 pt $X "$2" > $B/fig.$1.log
+    got=$(awk '/^--- status/ {printf "%s%s ", $4, substr($6, 1, 2)}' $B/fig.$1.log)
+    echo "$1: $got"
+    [ "$got" = "$3 " ] || { echo "FAIL: $1, expected $3"; touch $B/player.failed; }
+}
+fig standing "0S,0P,2000i,2500s,3000i,3500r,5000i,6000R,7000i" "2D4 1D4 2C1 2C1"
+fig again "0S,0P,2500s,3500r,5000R,6000P,7000i" "2D4"
+fig again-at-once "0S,0P,2500s,3500r,5000R,5000P,7000i" "2D4"
+fig other "0S,0K,2500s,3500r,5000P,7000i" "2D4"
+fig stop "0S,0P,2500s,3500r,5000s,5500i,6000R,6500i" "1D4 000"
+fig prompt "0S,0P,2500s,3500r,5000X,9000i" "1D4"
+fig busy "0S,0P,2000r,3000i" "2D4"
 rm -rf $B/ccard && mkdir -p $B/ccard/CONTENT/D4C3B2A1 && cp "$TAF" $B/ccard/CONTENT/D4C3B2A1/500304E0
 gcc $SAN $DEF -I$T/cloud/inc -Itests/host/inc -Isrc -Isrc/cc3200 -o $B/cloud_test $T/cloud/harness.c src/cc3200/flashfs.c src/sdfiles.c src/taf.c src/clock.c
 echo "== cloud"
