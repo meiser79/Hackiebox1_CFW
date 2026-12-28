@@ -277,6 +277,10 @@ while the box is ready:
 | Dimmed permanently | Custom firmware only: the LED is faint at once, without the bright phase, also on every action. All other displays are dimmed too, the blinking while a content loads included. |
 | Off permanently | Custom firmware only: the LED is off at once, without the bright phase, also on every action. All other displays are dimmed, and the blinking while a content loads is left out. |
 
+The ready colour is green, orange with a low battery and white offline. While
+a stream plays that is not stored on the card (live content), it is lilac; the
+LED blinks blue only until the stream starts.
+
 Boxes with the original firmware get "Dimmed" or "Off" instead of the
 permanent values.
 
@@ -577,6 +581,9 @@ marks a package whose page differs from the previous one.
 **Download from GitHub.** Enter the repository (owner/name). Releases count as
 release, pre-releases with "alpha" in their name as alpha, other pre-releases
 as beta. teddyCloud can download them automatically at an interval.
+
+**Display on the box.** While the box loads and writes an update, the LED
+blinks lilac; then the box restarts. With "Off permanently" it does not blink.
 
 **Safe updates.** The box writes a new build into its free slot and starts it
 once as a trial. If it does not come up properly, the bootloader goes back to
