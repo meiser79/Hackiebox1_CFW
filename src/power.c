@@ -111,13 +111,15 @@ static void report(uint32_t mv, uint32_t adc, bool station, bool ok, uint32_t re
 
 /* --- card report --- */
 
+static uint32_t sent_free; /* the free space last reported */
+
 /* Size, free space and failed transfers of the card: once after the hello,
  * then with a measurement when the free space moved by half a percent of
  * the card or a transfer failed. */
 static void report_card(void)
 {
     static bool sent;
-    static uint32_t sent_free, sent_errors;
+    static uint32_t sent_errors;
     uint32_t total, free_mb, n[2];
     if (!sd_usage(&total, &free_mb))
     {
@@ -376,6 +378,10 @@ void power_check(void)
     station_pending = false;
     CRITICAL_EXIT();
     report_at_hello();
+    if (sent_free == SD_FREE_UNKNOWN && ext_hello_answered())
+    {
+        report_card(); /* as soon as it is counted */
+    }
     if (pending)
     {
         station_handling(on);

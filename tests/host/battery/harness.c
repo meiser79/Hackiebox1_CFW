@@ -235,8 +235,10 @@ int main(int argc, char **argv)
     printf("B3 low battery: prompt 3, orange, flag bit 1\n");
     battery_mv = 3650;
     card_free = 3000;
-    run(122000);
-    CHECK(cards == 2 && card_args[1] == 3000, "card report: the free space became known");
+    run(2000);
+    CHECK(cards == 2 && card_args[1] == 3000 && rec_n == 2, "card report as soon as the free space is known");
+    run(120000);
+    CHECK(cards == 2, "once");
     CHECK(prompt_n == 1 && prompts[0] == 3 && low_led, "prompt 3, ready colour orange");
     CHECK(rec_n == 3 && rec_args[2][0] == 3650 && rec_args[2][1] == 2, "reported with the low-battery state");
 

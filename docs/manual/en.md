@@ -242,8 +242,8 @@ The card of a CFW box shows:
   tooltip gives the running time left and when the box last reported.
 - the **SD** card: how much of it is used, as a bar and in percent; the
   tooltip gives the free space. While the box does not know it yet, only the
-  size of the card is shown: it is counted at a download or when the box
-  switches off. When the card gets full, the box deletes the oldest content
+  size of the card is shown: the box counts it as soon as it is idle for a
+  moment. When the card gets full, the box deletes the oldest content
   itself. Orange with a warning sign means that transfers keep failing: the
   card may be failing, better replace it soon.
 - the **CFW** mark with the build date (tooltip: the build number).

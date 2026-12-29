@@ -37,10 +37,16 @@ bool sd_room_for(uint32_t z, volatile bool *stop, uint8_t *work);
 /* Size and free space of the card in MB as the file system knows them (in
  * ff.c): it reads nothing, so it never takes long. The free space is unknown
  * (SD_FREE_UNKNOWN) while the card's own count is missing or invalid, until
- * the first download or the housekeeping at power-off counts it. False
+ * the idle box (sd_count_step), the first download or the housekeeping at
+ * power-off counts it. False
  * without a mounted card. */
 #define SD_FREE_UNKNOWN 0xFFFFFFFFu
 bool sd_usage(uint32_t *total_mb, uint32_t *free_mb);
+
+/* Counts the free space of a card that does not know it, in steps of some
+ * sectors of the FAT, so that nobody waits long for the card; a change of the
+ * FAT in between starts the count anew. True while there is more to do. */
+bool sd_count_step(uint32_t sectors);
 
 /* outdated mark (hidden attribute). */
 bool sd_outdated(const char *path);

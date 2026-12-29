@@ -3145,9 +3145,12 @@ static void task(void *arg)
             backlog_due = gres_backlog(false);
         }
         event_t e;
+        /* a card that does not know its free space is counted here, a few
+         * sectors at a time: a figure placed meanwhile does not wait */
+        bool counting = !startup_hold && !cloud_dl.active && !cloud_sync_running() && sd_count_step(64);
         /* Idle: chapter and wind have no effect; the progress mark at least
          * once per second. */
-        if (xQueueReceive(queue, &e, pdMS_TO_TICKS(1000)) == pdTRUE)
+        if (xQueueReceive(queue, &e, pdMS_TO_TICKS(counting ? 20 : 1000)) == pdTRUE)
         {
             ext_event(&e);
         }
