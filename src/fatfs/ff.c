@@ -195,7 +195,7 @@
 #define FSI_StrucSig		484		/* FAT32 FSI: Structure signature (DWORD) */
 #define FSI_Free_Count		488		/* FAT32 FSI: Number of free clusters (DWORD) */
 #define FSI_Nxt_Free		492		/* FAT32 FSI: Last allocated cluster (DWORD) */
-#define FSI_TrailSig		498		/* FAT32 FSI: Trailing signature (DWORD) */
+#define FSI_TrailSig		508		/* FAT32 FSI: Trailing signature (DWORD); FF_TB_PATCHES: 508 as in the FAT specification, the unmodified source has 498 */
 
 #define MBR_Table			446		/* MBR: Offset of partition table in the MBR */
 #define SZ_PTE				16		/* MBR: Size of a partition table entry */
@@ -4939,6 +4939,9 @@ FRESULT f_getfree (
 				*nclst = nfree;			/* Return the free clusters */
 				fs->free_clst = nfree;	/* Now free cluster count is valid */
 				fs->fsi_flag |= 1;		/* FAT32/exfAT : Allocation information is to be updated */
+#if FF_TB_PATCHES	/* kept on the card at once: the next start knows it, also when nothing is written until power-off */
+				sync_fs(fs);
+#endif
 			}
 		}
 	}
