@@ -25,14 +25,19 @@ enum
 
 static uint8_t *card;
 static unsigned reads, writes;
+static bool broken; /* reads fail */
 static int failures;
 
 DSTATUS disk_initialize(BYTE d) { return 0; }
 DSTATUS disk_status(BYTE d) { return 0; }
 DRESULT disk_read(BYTE d, BYTE *b, LBA_t s, UINT n)
 {
-    memcpy(b, card + s * 512u, n * 512u);
     reads += n;
+    if (broken)
+    {
+        return RES_ERROR;
+    }
+    memcpy(b, card + s * 512u, n * 512u);
     return RES_OK;
 }
 DRESULT disk_write(BYTE d, const BYTE *b, LBA_t s, UINT n)
@@ -133,11 +138,80 @@ static void counted(const char *what, uint32_t count, bool info)
     check("they are missing at the next start", start() == (want - 8192) / 2048);
 }
 
+static bool write_file(const char *name, unsigned blocks)
+{
+    static uint8_t block[4096];
+    FIL f;
+    UINT bw;
+    bool ok = f_open(&f, name, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK;
+    while (ok && blocks--)
+    {
+        ok = f_write(&f, block, sizeof block, &bw) == FR_OK && bw == sizeof block;
+    }
+    return ok && f_close(&f) == FR_OK;
+}
+
+static uint32_t free_now(void)
+{
+    uint32_t total, free_mb = 0;
+    sd_usage(&total, &free_mb);
+    return free_mb;
+}
+
+static void in_steps(void)
+{
+    const DWORD want = CLUSTERS - 1 - USED;
+    unsigned steps = 1, most = 0;
+    printf("the idle box counts in steps\n");
+    format(0xFFFFFFFF, true);
+    start();
+    reads = 0;
+    while (sd_count_step(64))
+    {
+        most = reads > most ? reads : most;
+        reads = 0;
+        steps++;
+    }
+    check("64 sectors at most per step", most == 64 && steps == (FAT + 63) / 64);
+    check("the count is right", fs.free_clst == want && free_now() == want / 2048);
+    reads = writes = 0;
+    check("nothing more to do", !sd_count_step(64) && !reads && !writes);
+    check("the next start knows it", start() == want / 2048);
+
+    printf("a file written during the count\n");
+    format(0xFFFFFFFF, true);
+    start();
+    check("the count has begun", sd_count_step(64) && sd_count_step(64));
+    check("4 MB are written", write_file("NEW", 1024));
+    while (sd_count_step(64))
+    {
+    }
+    check("they are missing", fs.free_clst == want - 8192);
+    check("and deleted during the next count", (fs.free_clst = 0xFFFFFFFF, sd_count_step(64)) && f_unlink("NEW") == FR_OK);
+    while (sd_count_step(64))
+    {
+    }
+    check("they are back", fs.free_clst == want);
+
+    printf("a card that cannot be read\n");
+    format(0xFFFFFFFF, true);
+    start();
+    sd_count_step(64);
+    broken = true;
+    check("the count ends", !sd_count_step(64));
+    reads = 0;
+    check("and is not tried again", !sd_count_step(64) && !reads && free_now() == SD_FREE_UNKNOWN);
+    broken = false;
+    start();
+    check("before the next start", sd_count_step(64));
+}
+
 int main(void)
 {
     card = malloc(SECTORS * 512u);
     counted("a card that does not know its free space", 0xFFFFFFFF, true);
     counted("a card without this information", 0, false);
+    in_steps();
     printf("%d failure(s)\n", failures);
     return failures != 0;
 }

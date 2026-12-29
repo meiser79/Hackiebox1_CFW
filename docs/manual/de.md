@@ -247,8 +247,8 @@ Die Karte einer CFW-Box zeigt:
   verbleibende Laufzeit und wann sich die Box zuletzt gemeldet hat.
 - die **SD**-Karte: wie viel davon belegt ist, als Balken und in Prozent; der
   Tooltip nennt den freien Platz. Solange die Box ihn noch nicht kennt, steht
-  dort nur die Größe der Karte: gezählt wird er bei einem Download oder beim
-  Ausschalten. Wird die Karte voll, löscht die Box die ältesten Inhalte
+  dort nur die Größe der Karte: gezählt wird er, sobald die Box kurz nichts
+  zu tun hat. Wird die Karte voll, löscht die Box die ältesten Inhalte
   selbst. Orange mit Warnzeichen heißt, dass Zugriffe wiederholt
   fehlschlagen: die Karte ist vielleicht defekt, am besten bald ersetzen.
 - die Markierung **CFW** mit dem Build-Datum (Tooltip: die Build-Nummer).

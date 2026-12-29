@@ -1256,6 +1256,11 @@ static DWORD get_fat (		/* 0xFFFFFFFF:Disk error, 1:Internal error, 2..0x7FFFFFF
 /* FAT access - Change value of an FAT entry                             */
 /*-----------------------------------------------------------------------*/
 
+#if FF_TB_PATCHES	/* the count of the free clusters in small steps, see sd_count_step() */
+static DWORD count_next, count_free;	/* next FAT entry to look at, free clusters before it */
+static bool count_failed;				/* a read failed: not tried again until the next mount */
+#endif
+
 static FRESULT put_fat (	/* FR_OK(0):succeeded, !=0:error */
 	FATFS* fs,		/* Corresponding filesystem object */
 	DWORD clst,		/* FAT index number (cluster number) to be changed */
@@ -1268,6 +1273,9 @@ static FRESULT put_fat (	/* FR_OK(0):succeeded, !=0:error */
 
 
 	if (clst >= 2 && clst < fs->n_fatent) {	/* Check if in valid range */
+#if FF_TB_PATCHES	/* the FAT changes: a count in progress begins anew */
+		count_next = 0;
+#endif
 		switch (fs->fs_type) {
 		case FS_FAT12:
 			bc = (UINT)clst; bc += bc / 2;	/* bc: byte offset of the entry */
@@ -3628,6 +3636,10 @@ static FRESULT mount_volume (	/* FR_OK(0): successful, !=0: an error occurred */
 	}
 
 	fs->fs_type = (BYTE)fmt;/* FAT sub-type (the filesystem object gets valid) */
+#if FF_TB_PATCHES
+	count_next = 0;
+	count_failed = false;
+#endif
 #if FF_TB_PATCHES	/* the system area is known from now on (the card, drive 0) */
 	if (FF_VOLUMES == 1 || fs->pdrv == 0) ff_tb_mounted(fs->database);
 #endif
@@ -4963,6 +4975,42 @@ bool sd_usage (uint32_t* total_mb, uint32_t* free_mb)
 	*total_mb = (uint32_t)((QWORD)(fs->n_fatent - 2) * fs->csize / 2048);
 	*free_mb = nfree <= fs->n_fatent - 2 ? (uint32_t)((QWORD)nfree * fs->csize / 2048) : SD_FREE_UNKNOWN;
 	return true;
+}
+
+
+
+/* CFW: counts the free clusters as f_getfree() does, but the volume is locked
+ * for a few sectors of the FAT at a time only (sdfiles.h). */
+bool sd_count_step (uint32_t sectors)
+{
+	FATFS *fs = FatFs[0];
+	FRESULT res = FR_OK;
+	bool more = false;
+
+	if (!fs || fs->fs_type != FS_FAT32 || count_failed || fs->free_clst <= fs->n_fatent - 2) return false;
+	if (!lock_volume(fs, 0)) return false;
+	if (fs->free_clst > fs->n_fatent - 2) {	/* Not counted by another activity meanwhile */
+		if (count_next == 0) count_free = 0;
+		while (sectors-- && count_next < fs->n_fatent) {
+			res = move_window(fs, fs->fatbase + count_next / (SS(fs) / 4));
+			if (res != FR_OK) break;
+			for (UINT i = 0; i < SS(fs) && count_next < fs->n_fatent; i += 4, count_next++) {
+				if ((ld_dword(fs->win + i) & 0x0FFFFFFF) == 0) count_free++;
+			}
+		}
+		if (res != FR_OK) {
+			count_failed = true;
+		} else if (count_next < fs->n_fatent) {
+			more = true;
+		} else {
+			count_next = 0;
+			fs->free_clst = count_free;
+			fs->fsi_flag |= 1;
+			sync_fs(fs);	/* Kept on the card */
+		}
+	}
+	unlock_volume(fs, FR_OK);
+	return more;
 }
 
 

@@ -330,6 +330,7 @@ bool cloud_holds_figures(void)
     return sim_ms >= a && sim_ms < b;
 }
 bool cloud_sync_running(void) { return false; }
+bool sd_count_step(uint32_t sectors) { return false; }
 bool cloud_sync_ended(void) { return getenv("SYNC_ENDED") != NULL; }
 /* --- extension stubs: sound with steps per path, settings, clock, log --- */
 settings_t settings;
