@@ -45,6 +45,14 @@ static void pass(uint32_t ms)
 
 static bool dark(void) { return !led[0] && !led[1] && !led[2]; }
 
+/* brightness for the eye, from the PWM levels: green counts most */
+static unsigned seen(void) { return led[0] * 21u + led[1] * 72u + led[2] * 7u; }
+static unsigned seen_dimmed(rgb_t c)
+{
+    c = dimmed(c);
+    return level(c.r) * 21u + level(c.g) * 72u + level(c.b) * 7u;
+}
+
 static void check(const char *what, rgb_t c)
 {
     bool ok = led[0] == level(c.r) && led[1] == level(c.g) && led[2] == level(c.b);
@@ -114,6 +122,7 @@ int main(void)
     ledui_request(LED_ACTIVITY);
     pass(10000);
     check("dimmed: faint lilac", dimmed(LILAC));
+    printf("%s: faint lilac about as bright as faint green\n", seen() * 4 >= seen_dimmed(GREEN) * 3 && seen() * 4 <= seen_dimmed(GREEN) * 5 ? "ok" : (failures++, "FAIL"));
     settings.led = 1;
     ledui_request(LED_ACTIVITY);
     pass(1000);
@@ -124,6 +133,8 @@ int main(void)
     ledui_request(LED_READY_IDLE);
     ledui_request(LED_READY_STREAM);
     check("dimmed permanently: faint at once", dimmed(LILAC));
+    ledui_request(LED_FIRMWARE_DOWNLOAD);
+    check("and so blinks a firmware update", dimmed(LILAC));
     settings.led = 5;
     ledui_request(LED_READY_IDLE);
     ledui_request(LED_READY_STREAM);
