@@ -122,7 +122,8 @@ int main(void)
     ledui_request(LED_ACTIVITY);
     pass(10000);
     check("dimmed: faint lilac", dimmed(LILAC));
-    printf("%s: faint lilac about as bright as faint green\n", seen() * 4 >= seen_dimmed(GREEN) * 3 && seen() * 4 <= seen_dimmed(GREEN) * 5 ? "ok" : (failures++, "FAIL"));
+    printf("%s: faint lilac no darker than faint green\n", seen() >= seen_dimmed(GREEN) ? "ok" : (failures++, "FAIL"));
+    printf("%s: faint lilac at most 30 %% of the full one\n", seen() * 10 <= (level(LILAC.r) * 21u + level(LILAC.b) * 7u) * 3 ? "ok" : (failures++, "FAIL"));
     settings.led = 1;
     ledui_request(LED_ACTIVITY);
     pass(1000);

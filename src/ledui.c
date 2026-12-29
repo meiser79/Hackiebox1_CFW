@@ -32,8 +32,9 @@ static rgb_t dimmed(rgb_t c)
     if (c.r && c.b && !c.g)
     {
         /* lilac: the eye sees red and blue much weaker than green, as faint as
-         * the others it would look dark */
-        return (rgb_t){(uint8_t)(c.r * 57 / 256), 0, (uint8_t)(c.b * 77 / 256)};
+         * the others it would look dark. About a quarter of the full light: as
+         * bright as the green by calculation it could hardly be seen on a box */
+        return (rgb_t){(uint8_t)(c.r * 105 / 256), 0, (uint8_t)(c.b * 135 / 256)};
     }
     return (rgb_t){(uint8_t)(c.r * 26 / 256), (uint8_t)(c.g * 26 / 256), (uint8_t)(c.b * 26 / 256)};
 }
